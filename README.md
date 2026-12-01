@@ -12,7 +12,7 @@ The user interface is in Spanish.
 | PostgreSQL | any recent version, listening on `localhost:5432` | the database |
 | Node.js + npm | 22.12 or newer | building `apps/frontend`, its tests, front-end development |
 
-For the containerized path below, Docker (Engine plus the Compose plugin), `make` and git are enough — no local Java, PostgreSQL or Node.
+For the containerized path below, Docker (Engine plus the Compose plugin) and `git` are enough — no local Java, PostgreSQL, Node or `make` needed. The repository ships wrapper scripts ([`fam`](fam) for Linux/macOS/Git Bash and [`fam.cmd`](fam.cmd) for Windows) for every Docker deployment command; `make` is optional and adds the developer targets (tests, formatting, hooks and host builds).
 
 ## Project structure
 
@@ -29,7 +29,8 @@ FamilyAppPro/
 ├── compose.dev.yml      # dev stack: PostgreSQL + API (spring-boot:run) + Vite (port 5173/8070)
 ├── compose.prod.yml     # prod stack: PostgreSQL + single-artifact runtime image (port 8070)
 ├── Dockerfile           # multi-stage back-end/single-artifact image (dev and runtime targets)
-└── Makefile             # day-to-day developer commands across both apps and stacks
+├── fam / fam.cmd        # Docker deployment wrappers (Linux/macOS/Git Bash and Windows, no make needed)
+└── Makefile             # day-to-day developer commands (containers, tests, formatting, host builds)
 ```
 
 Inside `apps/backend`, `albertmnz07.familyapp` follows a strict Hexagonal Architecture enforced by `HexagonalArchitectureTest`:
@@ -42,43 +43,69 @@ Inside `apps/backend`, `albertmnz07.familyapp` follows a strict Hexagonal Archit
 
 Clone the repository and run one compose file from its root. `.env` is optional: [`.env.example`](.env.example) lists every compose variable and its default, and those defaults start both stacks as-is without committing a secret (`.env` is git-ignored). For a step-by-step guide to running the stacks and using the app, see [docs/usage.md](docs/usage.md).
 
-The everyday commands are wrapped in a [`Makefile`](Makefile): run `make` (or `make help`) to list every target. Each block below shows the `make` target first, then the compose, Maven or npm command it runs underneath.
+The everyday commands are wrapped in a [`Makefile`](Makefile): run `make` (or `make help`) to list every target (containers, tests, formatting, git hooks and native builds).
+
+If `make` is not installed on the target machine, use the repository's Docker wrappers instead — they expose the same container commands (`dev*`, `prod*`, `db-reset-*`) with no extra tools beyond Docker:
+
+| Platform | Wrapper command | List available commands |
+| --- | --- | --- |
+| Linux / macOS / Git Bash | `./fam <command>` | `./fam help` |
+| Windows (PowerShell / CMD) | `.\fam.cmd <command>` | `.\fam.cmd help` |
+| Any (with `make`) | `make <command>` | `make help` |
+
+Each block below shows `make`, the OS-specific wrapper alternative, and the raw `docker compose` command it runs underneath.
 
 ### Development
 
 ```bash
 git clone https://github.com/Albertmnz07/FamilyAppPro.git
 cd FamilyAppPro
+
+# With make:
 make dev
+
+# Without make (Linux / macOS / Git Bash):
+./fam dev
+
+# Without make (Windows PowerShell / CMD):
+.\fam.cmd dev
 ```
 
-`make dev` runs:
+All three run:
 
 ```bash
 docker compose -f compose.dev.yml up --build
 ```
 
-Open <http://localhost:5173> for the app; the API listens on <http://localhost:8070>. The stack is PostgreSQL, the API (source bind-mounted, running `spring-boot:run`) and the Vite dev server. The browser runs on `http://localhost:5173`, one of the CORS origins allowed by default, and calls the API on `localhost:8070`. Front-end edits hot-reload in Vite; after editing Java sources, run `make dev-restart` (`docker compose -f compose.dev.yml restart api`) to recompile. Neither needs an image rebuild, and later runs can start in the background with `make dev-detached` (`docker compose -f compose.dev.yml up -d --build`).
+Open <http://localhost:5173> for the app; the API listens on <http://localhost:8070>. The stack is PostgreSQL, the API (source bind-mounted, running `spring-boot:run`) and the Vite dev server. The browser runs on `http://localhost:5173`, one of the CORS origins allowed by default, and calls the API on `localhost:8070`. Front-end edits hot-reload in Vite; after editing Java sources, run `make dev-restart` (`./fam dev-restart` / `.\fam.cmd dev-restart`, i.e. `docker compose -f compose.dev.yml restart api`) to recompile. Neither needs an image rebuild, and later runs can start in the background with `make dev-detached` (`./fam dev-detached` / `.\fam.cmd dev-detached`, i.e. `docker compose -f compose.dev.yml up -d --build`).
 
 ### Production on a second PC (fake production)
 
 ```bash
 git clone https://github.com/Albertmnz07/FamilyAppPro.git
 cd FamilyAppPro
+
+# With make:
 make prod
+
+# Without make (Linux / macOS / Git Bash):
+./fam prod
+
+# Without make (Windows PowerShell / CMD):
+.\fam.cmd prod
 ```
 
-`make prod` rebuilds and redeploys the production services that changed:
+All three rebuild and redeploy the production services that changed:
 
 ```bash
 docker compose -f compose.prod.yml up -d --build
 ```
 
-Repeated deploys recreate only the services whose image or config changed, so containers never pile up. To start the stack without touching the images, `make prod-start` runs `docker compose -f compose.prod.yml up -d --no-build`. To discard the build cache and rebuild the API image from scratch, `make prod-rebuild` runs `docker compose -f compose.prod.yml build --no-cache api` and then `docker compose -f compose.prod.yml up -d`.
+Repeated deploys recreate only the services whose image or config changed, so containers never pile up. To start the stack without touching the images, run `make prod-start` (`./fam prod-start` / `.\fam.cmd prod-start`, i.e. `docker compose -f compose.prod.yml up -d --no-build`). To discard the build cache and rebuild the API image from scratch, run `make prod-rebuild` (`./fam prod-rebuild` / `.\fam.cmd prod-rebuild`, i.e. `docker compose -f compose.prod.yml build --no-cache api` followed by `up -d`). Follow logs with `make prod-logs` (`./fam prod-logs` / `.\fam.cmd prod-logs`).
 
 Open <http://localhost:8070> on that PC, or `http://<LAN-IP>:8070` from another device on the same LAN (find the address with `hostname -I` on Linux or `ipconfig` on Windows). Only PostgreSQL and one back-end image run: the jar serves the API and the built front-end from the same origin, as [ADR-0006](docs/adr/0006-frontend-location-and-api-base-url.md) requires. The production build bakes the **relative** `/api/v1` into the front-end, so the same image works for any hostname or LAN address without rebuilding; development uses the absolute URL because the browser runs on the host. This is a trusted-LAN deployment exercise: no TLS, registry or non-default credentials.
 
-Both stacks publish port 8070, so stop one before starting the other: `make dev-down` or `make prod-down`, each running `docker compose -f <file> down`. `down` keeps PostgreSQL data in the `pgdata` volume and DNI photos in `./data/photos`. The reset targets — `make db-reset-dev` and `make db-reset-prod` — run `down -v` and bring the stack back up, deleting the database volume while keeping the photos. For a host-run setup without Docker, follow [Deploy it on localhost](#deploy-it-on-localhost) below. The topology and why the two compose files differ are recorded in [ADR-0008](docs/adr/0008-containerized-deployment.md).
+Both stacks publish port 8070, so stop one before starting the other: `make dev-down` or `make prod-down` (or `./fam` / `.\fam.cmd` with `dev-down` / `prod-down`, each running `docker compose -f <file> down`). `down` keeps PostgreSQL data in the `pgdata` volume and DNI photos in `./data/photos`. The reset targets — `db-reset-dev` and `db-reset-prod` (available via `make`, `./fam` and `.\fam.cmd`) — run `down -v` and bring the stack back up, deleting the database volume while keeping the photos. For a host-run setup without Docker, follow [Deploy it on localhost](#deploy-it-on-localhost) below. The topology and why the two compose files differ are recorded in [ADR-0008](docs/adr/0008-containerized-deployment.md).
 
 ## Deploy it on localhost
 

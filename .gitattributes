@@ -1,5 +1,6 @@
 *.sh text eol=lf
 mvnw text eol=lf
+fam text eol=lf
 .githooks/* text eol=lf
 apps/backend/.mvn/wrapper/maven-wrapper.properties text eol=lf
 *.cmd text eol=crlf
